@@ -125,20 +125,35 @@ function draw(now){
 function loop(now){raf=draw(now)&&!document.hidden?requestAnimationFrame(loop):0}
 const wake=()=>{if(!raf)raf=requestAnimationFrame(loop)};
 
-let ac;const tone=[146.83,155.56,293.66,220,369.99];
-function pluck(f,when=0,vol=.5){
- if(!sound)return;
- try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+let ac,out,hush;const tone=[146.83,155.56,293.66,220,369.99];
+function silence(){
+ const n=4000,b=new Uint8Array(44+n).fill(128),v=new DataView(b.buffer),w=(o,t)=>[...t].forEach((c,i)=>b[o+i]=c.charCodeAt(0));
+ w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);
+ const e=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));e.loop=true;return e;
+}
+function unlock(){
+ try{
+  if(navigator.audioSession)navigator.audioSession.type='playback';
+  else if(/iP(hone|ad|od)/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1){hush=hush||silence();hush.play().catch(()=>{});clearTimeout(hush.t);hush.t=setTimeout(()=>hush.pause(),8000)}
+ }catch(_){}
+ if(!ac){ac=new (window.AudioContext||window.webkitAudioContext)();out=ac.createDynamicsCompressor();out.threshold.value=-14;out.ratio.value=6;const v=ac.createGain();v.gain.value=1.5;out.connect(v).connect(ac.destination)}
+ return ac.state==='running'?Promise.resolve():ac.resume();
+}
+function string(f,when,vol){
  const r=ac.sampleRate,len=Math.round(r*4),b=ac.createBuffer(1,len,r),d=b.getChannelData(0),p=Math.round(r/f);
  for(let i=0;i<p;i++)d[i]=Math.random()*2-1;
  for(let i=p;i<len;i++)d[i]=.4985*(d[i-p]+d[i-p+1===i?i-p:i-p+1]);
- const s=ac.createBufferSource(),g=ac.createGain(),l=ac.createBiquadFilter();s.buffer=b;l.type='lowpass';l.frequency.value=2600;
- const at=ac.currentTime+when;g.gain.setValueAtTime(vol,at);g.gain.exponentialRampToValueAtTime(.001,at+3.9);
- s.connect(l).connect(g).connect(ac.destination);s.start(at)}catch(_){}
+ const s=ac.createBufferSource(),g=ac.createGain(),l=ac.createBiquadFilter();s.buffer=b;l.type='lowpass';l.frequency.value=4200;
+ const at=ac.currentTime+.02+when;g.gain.setValueAtTime(vol,at);g.gain.exponentialRampToValueAtTime(.001,at+3.9);
+ s.connect(l).connect(g).connect(out);s.start(at);
+}
+function play(notes){
+ if(!sound)return;
+ try{unlock().then(()=>notes.forEach(n=>string(...n))).catch(()=>{})}catch(_){}
 }
 function choose(i){
  if(pick>=0)return;pick=i;t0=performance.now();hit[i]=t0;btn[i].classList.add('on');app.classList.add('tied');shown=false;
- pluck(tone[i],0,.6);[0,1,2,3,4].filter(s=>s!==i).forEach((s,j)=>{pluck(tone[s],1.5+j*.22,.16)});
+ play([[tone[i],0,.9],...[0,1,2,3,4].filter(s=>s!==i).map((s,j)=>[tone[s],1.5+j*.22,.4])]);
  mine();wake();count(i);
 }
 function mine(){if(pick<0)return;const m=T[L].mine(T[L].w[pick]),b=document.createElement('b');b.textContent=m[1];$('mine').replaceChildren(m[0],b,m[2])}
@@ -150,7 +165,7 @@ let ck=false;setInterval(()=>{if(!app.classList.contains('done')||document.hidde
 
 function say(){const d=T[L];document.documentElement.lang=L==='sr'?'sr-Latn':'en';document.querySelectorAll('[data-t]').forEach(e=>e.textContent=d[e.dataset.t]);btn.forEach((b,i)=>b.textContent=d.w[i]);$('lang').textContent=d.next;$('lang').setAttribute('aria-label',d.nl);$('snd').textContent=sound?d.on:d.off;$('snd').setAttribute('aria-pressed',sound);mine();size()}
 $('lang').onclick=()=>{L=L==='sr'?'en':'sr';say()};
-$('snd').onclick=()=>{sound=!sound;if(!sound&&ac)ac.suspend();say()};
+$('snd').onclick=()=>{sound=!sound;if(sound)play([[tone[pick<0?2:pick],0,.9]]);else{if(ac)ac.suspend();if(hush)hush.pause()}say()};
 $('f').onsubmit=async e=>{e.preventDefault();const m=$('mail'),v=m.value.trim(),b=e.target.querySelector('button'),say2=k=>{$('msg').textContent=T[L][k];$('msg').style.color='#fff'};if(!/^\S+@\S+\.\S{2,}$/.test(v))return say2('bad');b.disabled=true;try{await rpc('javi_mi',$('hh').checked?{p_mejl:v,p_jezik:L,p_hamburg:true}:{p_mejl:v,p_jezik:L});m.value='';$('hh').checked=false;say2('ok')}catch(_){say2('err')}b.disabled=false};
 if(location.protocol!=='https:'&&!/^(localhost|127\.)/.test(location.hostname))$('f').hidden=true;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)wake()});
